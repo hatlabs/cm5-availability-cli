@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cm5-availability-cli"
+version = "0.1.0"
+description = "CLI tool for tracking Raspberry Pi CM5 module availability across Farnell, Digikey, and Mouser"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "click>=8.0.0",
+    "httpx>=0.27.0",
+    "jsonschema>=4.0.0",
+]
+
+[project.scripts]
+cm5-availability-cli = "cm5_availability_cli.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "respx>=0.21.0",
+    "hypothesis>=6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+cm5_availability_cli = ["schemas/*.json"]

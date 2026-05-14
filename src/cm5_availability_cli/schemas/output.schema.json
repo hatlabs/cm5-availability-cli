@@ -1,0 +1,114 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "cm5-availability-cli output envelope",
+  "type": "object",
+  "required": ["run_id", "schema_version", "fetched_at", "summary", "items"],
+  "properties": {
+    "run_id": {"type": "string", "format": "uuid"},
+    "schema_version": {"type": "string", "enum": ["1"]},
+    "fetched_at": {"type": "string", "format": "date-time"},
+    "summary": {
+      "type": "object",
+      "description": "Per-signal health for the run. Distributor keys are always present.",
+      "required": ["farnell", "digikey", "mouser", "fx"],
+      "properties": {
+        "farnell": {"$ref": "#/definitions/summary_state"},
+        "digikey": {"$ref": "#/definitions/summary_state"},
+        "mouser": {"$ref": "#/definitions/summary_state"},
+        "fx": {"$ref": "#/definitions/summary_state"},
+        "erpnext": {"$ref": "#/definitions/summary_state"}
+      },
+      "additionalProperties": false
+    },
+    "items": {
+      "type": "array",
+      "items": {"$ref": "#/definitions/item"}
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "summary_state": {
+      "type": "string",
+      "enum": ["ok", "error", "partial", "skipped", "no_key"]
+    },
+    "mpn_status": {
+      "type": "string",
+      "enum": ["ok", "unmapped", "malformed_mpn"]
+    },
+    "distributor_status": {
+      "type": "string",
+      "enum": ["in_stock", "low_stock", "out_of_stock", "not_found", "error"]
+    },
+    "item": {
+      "type": "object",
+      "required": ["item_code", "manufacturer_part_no", "mpn_status", "erpnext", "distributors"],
+      "properties": {
+        "item_code": {"type": "string"},
+        "manufacturer_part_no": {"type": ["string", "null"]},
+        "mpn_status": {"$ref": "#/definitions/mpn_status"},
+        "erpnext": {
+          "type": "object",
+          "required": ["on_hand", "open_pos"],
+          "properties": {
+            "on_hand": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["warehouse", "qty"],
+                "properties": {
+                  "warehouse": {"type": "string"},
+                  "qty": {"type": "number"}
+                },
+                "additionalProperties": false
+              }
+            },
+            "open_pos": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["po", "qty", "outstanding_qty", "schedule_date"],
+                "properties": {
+                  "po": {"type": "string"},
+                  "qty": {"type": "number"},
+                  "outstanding_qty": {"type": "number"},
+                  "schedule_date": {"type": ["string", "null"], "format": "date"},
+                  "supplier": {"type": ["string", "null"]}
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "distributors": {
+          "type": "object",
+          "patternProperties": {
+            "^(farnell|digikey|mouser)$": {"$ref": "#/definitions/distributor_row"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "distributor_row": {
+      "type": "object",
+      "required": ["status", "fetched_at"],
+      "properties": {
+        "status": {"$ref": "#/definitions/distributor_status"},
+        "stock_qty": {"type": ["integer", "null"], "minimum": 0},
+        "price_native": {"type": ["number", "null"], "minimum": 0},
+        "currency": {"type": ["string", "null"]},
+        "price_eur": {"type": ["number", "null"], "minimum": 0},
+        "lead_time": {"type": ["string", "null"], "maxLength": 200},
+        "replenishment_date": {"type": ["string", "null"], "format": "date"},
+        "product_url": {
+          "type": ["string", "null"],
+          "pattern": "^https://([a-z0-9.-]+\\.)?(farnell\\.com|element14\\.com|digikey\\.[a-z.]+|mouser\\.[a-z.]+)/.+"
+        },
+        "fetched_at": {"type": "string", "format": "date-time"},
+        "error": {"type": ["string", "null"], "maxLength": 500}
+      },
+      "additionalProperties": false
+    }
+  }
+}
