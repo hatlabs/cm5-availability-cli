@@ -1,10 +1,20 @@
 """cm5-availability-cli — Click-based command interface."""
 
+from __future__ import annotations
+
+import json
+import logging
 import sys
+from pathlib import Path
 
 import click
 
 from cm5_availability_cli import __version__
+
+EXIT_OK = 0
+EXIT_USAGE = 1  # default Click behavior
+EXIT_MISSING_CREDENTIALS = 2
+EXIT_ERPNEXT_FAILURE = 3
 
 
 @click.command()
@@ -69,6 +79,12 @@ from cm5_availability_cli import __version__
     envvar="CM5_DIGIKEY_TOKEN_PATH",
     help="Override path for the Digikey OAuth2 access-token cache file.",
 )
+@click.option(
+    "-v",
+    "--verbose",
+    is_flag=True,
+    help="Log warnings to stderr (silent by default).",
+)
 def main(
     items: str | None,
     distributors: str | None,
@@ -81,20 +97,112 @@ def main(
     mouser_api_app_name: str | None,
     mouser_api_key: str | None,
     digikey_token_path: str | None,
+    verbose: bool,
 ) -> None:
     """Emit a JSON snapshot of CM5 module availability across distributors and ERPNext."""
     if describe:
         from cm5_availability_cli.core.schema import load_schema_text
 
         click.echo(load_schema_text())
-        sys.exit(0)
+        sys.exit(EXIT_OK)
 
-    # Aggregator wiring lands in Unit 7.
-    click.echo(
-        '{"error": "aggregator not yet implemented (Unit 7 pending)"}',
-        err=False,
+    logging.basicConfig(
+        level=logging.WARNING if verbose else logging.ERROR,
+        format="%(levelname)s %(name)s: %(message)s",
     )
-    sys.exit(0)
+
+    requested_distributors = _parse_csv(distributors) or ["farnell", "digikey", "mouser"]
+    requested_distributors = [d.lower() for d in requested_distributors]
+    requested_items = _parse_csv(items)
+    requested_warehouses = _parse_csv(warehouses) or ["Stores - HL"]
+
+    # Resolve missing-credentials → exit 2.
+    missing: list[str] = []
+    if "farnell" in requested_distributors and not farnell_api_key:
+        missing.append("FARNELL_API_KEY")
+    if "digikey" in requested_distributors and not (
+        digikey_client_id and digikey_client_secret
+    ):
+        missing.append("DIGIKEY_API_CLIENT_ID/SECRET")
+    if "mouser" in requested_distributors and not mouser_api_key:
+        missing.append("MOUSER_API_KEY")
+    if missing:
+        click.echo(
+            f"Missing credentials for requested distributors: {', '.join(missing)}",
+            err=True,
+        )
+        sys.exit(EXIT_MISSING_CREDENTIALS)
+
+    # Fetch ERPNext data; fatal on failure.
+    from cm5_availability_cli.core.erpnext_source import (
+        ERPNextSourceError,
+        fetch_items,
+    )
+
+    try:
+        all_items = fetch_items(warehouses=requested_warehouses)
+    except ERPNextSourceError as exc:
+        click.echo(f"ERPNext source failed: {exc}", err=True)
+        sys.exit(EXIT_ERPNEXT_FAILURE)
+
+    if requested_items:
+        wanted = set(requested_items)
+        all_items = [it for it in all_items if it.item_code in wanted]
+
+    # Build distributor clients only for requested+credentialed distributors.
+    from cm5_availability_cli.core.distributors.base import DistributorClient
+    from cm5_availability_cli.core.distributors.digikey import DigikeyClient
+    from cm5_availability_cli.core.distributors.digikey_token import DigikeyTokenCache
+    from cm5_availability_cli.core.distributors.mouser import MouserClient
+    from cm5_availability_cli.core.fx import FXConverter
+
+    clients: list[DistributorClient] = []
+    if "mouser" in requested_distributors and mouser_api_key:
+        clients.append(MouserClient(api_key=mouser_api_key, api_app_name=mouser_api_app_name))
+    if "digikey" in requested_distributors and digikey_client_id and digikey_client_secret:
+        token_cache = DigikeyTokenCache(Path(digikey_token_path)) if digikey_token_path else None
+        clients.append(
+            DigikeyClient(
+                client_id=digikey_client_id,
+                client_secret=digikey_client_secret,
+                token_cache=token_cache,
+            )
+        )
+    # Farnell deferred until FARNELL_API_KEY arrives + Unit 4b lands.
+    # The CLI will accept the flag and report 'no_key' / 'skipped' in summary.
+
+    fx = FXConverter()
+    try:
+        from cm5_availability_cli.core.aggregator import run_aggregator
+
+        envelope = run_aggregator(
+            items=all_items,
+            clients=clients,
+            fx=fx,
+            low_stock_threshold=low_stock_threshold,
+        )
+
+        # Reflect 'no_key' / 'skipped' in summary for distributors we didn't dispatch.
+        configured_names = {c.name for c in clients}
+        for name in ("farnell", "digikey", "mouser"):
+            if name in requested_distributors and name not in configured_names:
+                envelope["summary"][name] = "no_key"
+            elif name not in requested_distributors:
+                envelope["summary"][name] = "skipped"
+
+        click.echo(json.dumps(envelope, indent=2, default=str))
+    finally:
+        for client in clients:
+            client.close()
+        fx.close()
+
+    sys.exit(EXIT_OK)
+
+
+def _parse_csv(value: str | None) -> list[str]:
+    if not value:
+        return []
+    return [part.strip() for part in value.split(",") if part.strip()]
 
 
 if __name__ == "__main__":
