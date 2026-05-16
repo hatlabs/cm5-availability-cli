@@ -55,6 +55,11 @@ EXIT_ERPNEXT_FAILURE = 3
     help="Farnell (Element14) Product Search API key.",
 )
 @click.option(
+    "--farnell-api-app-name",
+    envvar="FARNELL_API_APP_NAME",
+    help="Farnell (Element14) API application name.",
+)
+@click.option(
     "--digikey-client-id",
     envvar="DIGIKEY_API_CLIENT_ID",
     help="Digikey OAuth2 client ID.",
@@ -92,6 +97,7 @@ def main(
     low_stock_threshold: int,
     describe: bool,
     farnell_api_key: str | None,
+    farnell_api_app_name: str | None,
     digikey_client_id: str | None,
     digikey_client_secret: str | None,
     mouser_api_app_name: str | None,
@@ -153,10 +159,13 @@ def main(
     from cm5_availability_cli.core.distributors.base import DistributorClient
     from cm5_availability_cli.core.distributors.digikey import DigikeyClient
     from cm5_availability_cli.core.distributors.digikey_token import DigikeyTokenCache
+    from cm5_availability_cli.core.distributors.farnell import FarnellClient
     from cm5_availability_cli.core.distributors.mouser import MouserClient
     from cm5_availability_cli.core.fx import FXConverter
 
     clients: list[DistributorClient] = []
+    if "farnell" in requested_distributors and farnell_api_key:
+        clients.append(FarnellClient(api_key=farnell_api_key, api_app_name=farnell_api_app_name))
     if "mouser" in requested_distributors and mouser_api_key:
         clients.append(MouserClient(api_key=mouser_api_key, api_app_name=mouser_api_app_name))
     if "digikey" in requested_distributors and digikey_client_id and digikey_client_secret:
@@ -168,8 +177,6 @@ def main(
                 token_cache=token_cache,
             )
         )
-    # Farnell deferred until FARNELL_API_KEY arrives + Unit 4b lands.
-    # The CLI will accept the flag and report 'no_key' / 'skipped' in summary.
 
     fx = FXConverter()
     try:
