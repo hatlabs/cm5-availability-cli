@@ -117,7 +117,9 @@ def main(
         format="%(levelname)s %(name)s: %(message)s",
     )
 
-    requested_distributors = _parse_csv(distributors) or ["farnell", "digikey", "mouser"]
+    from cm5_availability_cli.core.distributors.base import CANONICAL_DISTRIBUTORS
+
+    requested_distributors = _parse_csv(distributors) or list(CANONICAL_DISTRIBUTORS)
     requested_distributors = [d.lower() for d in requested_distributors]
     requested_items = _parse_csv(items)
     requested_warehouses = _parse_csv(warehouses) or ["Stores - HL"]
@@ -156,7 +158,10 @@ def main(
         all_items = [it for it in all_items if it.item_code in wanted]
 
     # Build distributor clients only for requested+credentialed distributors.
-    from cm5_availability_cli.core.distributors.base import DistributorClient
+    from cm5_availability_cli.core.distributors.base import (
+        CANONICAL_DISTRIBUTORS,
+        DistributorClient,
+    )
     from cm5_availability_cli.core.distributors.digikey import DigikeyClient
     from cm5_availability_cli.core.distributors.digikey_token import DigikeyTokenCache
     from cm5_availability_cli.core.distributors.farnell import FarnellClient
@@ -191,7 +196,7 @@ def main(
 
         # Reflect 'no_key' / 'skipped' in summary for distributors we didn't dispatch.
         configured_names = {c.name for c in clients}
-        for name in ("farnell", "digikey", "mouser"):
+        for name in CANONICAL_DISTRIBUTORS:
             if name in requested_distributors and name not in configured_names:
                 envelope["summary"][name] = "no_key"
             elif name not in requested_distributors:

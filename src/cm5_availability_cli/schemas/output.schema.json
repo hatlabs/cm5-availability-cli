@@ -9,8 +9,8 @@
     "fetched_at": {"type": "string", "format": "date-time"},
     "summary": {
       "type": "object",
-      "description": "Per-signal health for the run. Distributor keys are always present.",
-      "required": ["farnell", "digikey", "mouser", "fx"],
+      "description": "Per-signal health for the run. Distributor keys, fx, and erpnext are always present.",
+      "required": ["farnell", "digikey", "mouser", "fx", "erpnext"],
       "properties": {
         "farnell": {"$ref": "#/definitions/summary_state"},
         "digikey": {"$ref": "#/definitions/summary_state"},
@@ -103,7 +103,8 @@
         "replenishment_date": {"type": ["string", "null"], "format": "date"},
         "product_url": {
           "type": ["string", "null"],
-          "pattern": "^https://([a-z0-9.-]+\\.)?(farnell\\.com|element14\\.com|digikey\\.[a-z.]+|mouser\\.[a-z.]+)/.+"
+          "comment": "Subdomain segment forbids dots so attacker.com.farnell.com cannot pass (ce:review SEC-005).",
+          "pattern": "^https://([a-z0-9-]+\\.)?(farnell\\.com|element14\\.com|digikey\\.[a-z.]+|mouser\\.[a-z.]+)/.+"
         },
         "fetched_at": {"type": "string", "format": "date-time"},
         "error": {"type": ["string", "null"], "maxLength": 500}

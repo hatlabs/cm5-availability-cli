@@ -18,13 +18,17 @@ so a leaked token never appears in any DistributorResult.error field.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import stat
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
 from cm5_availability_cli.utils.sanitize import register_secret
+
+log = logging.getLogger(__name__)
 
 # Refresh tokens up to N seconds before they expire to absorb clock skew.
 TOKEN_SKEW_SECONDS = 60
@@ -109,6 +113,21 @@ class DigikeyTokenCache:
             except OSError:
                 pass
             raise
+        # Defense-in-depth: verify the final file mode is 0o600. fchmod-before-write
+        # plus os.replace should preserve it, but a filesystem that ignores chmod
+        # (some FUSE mounts) or a deliberate umask override could leak readability.
+        # If the mode is wrong, force it. Log loud — this should never happen in
+        # practice. See ce:review SEC-001.
+        try:
+            actual_mode = stat.S_IMODE(os.stat(self._path).st_mode)
+            if actual_mode != 0o600:
+                log.warning(
+                    "Digikey token cache file mode is %s (expected 0o600); forcing chmod",
+                    oct(actual_mode),
+                )
+                os.chmod(self._path, 0o600)
+        except OSError as exc:
+            log.warning("Could not verify token cache file mode: %s", type(exc).__name__)
         register_secret(access_token)
         return CachedToken(access_token=access_token, expires_at=expires_at)
 

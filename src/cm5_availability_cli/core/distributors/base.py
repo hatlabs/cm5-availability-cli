@@ -11,10 +11,20 @@ import logging
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import ClassVar
 
 from cm5_availability_cli.core.types import DistributorResult, DistributorStatus
+from cm5_availability_cli.utils.sanitize import sanitize_error
 
 log = logging.getLogger(__name__)
+
+# Canonical distributor names emitted in every summary block. Kept here as a
+# single source of truth — both the aggregator and the CLI iterate over this.
+CANONICAL_DISTRIBUTORS: tuple[str, ...] = ("farnell", "digikey", "mouser")
+
+# Cap for the `error` field on DistributorResult. Bound the size of distributor-
+# controlled text that will eventually land in Phase 2 history files.
+ERROR_FIELD_MAX_LEN = 500
 
 
 def derive_status(stock_qty: int | None, low_stock_threshold: int) -> DistributorStatus:
@@ -42,7 +52,12 @@ def make_error_result(
     distributor: str,
     error_message: str,
 ) -> DistributorResult:
-    """Build a DistributorResult representing an API/transport failure."""
+    """Build a DistributorResult representing an API/transport failure.
+
+    Sanitization runs **before** truncation so a leaked-then-truncated secret
+    cannot survive in the tail of the cap. See ce:review SEC-004.
+    """
+    sanitized = sanitize_error(error_message) or "error"
     return DistributorResult(
         distributor=distributor,
         status="error",
@@ -54,7 +69,7 @@ def make_error_result(
         replenishment_date=None,
         product_url=None,
         fetched_at=utc_now(),
-        error=error_message[:500],
+        error=sanitized[:ERROR_FIELD_MAX_LEN],
     )
 
 
@@ -77,7 +92,8 @@ def make_not_found_result(distributor: str) -> DistributorResult:
 class DistributorClient(ABC):
     """Abstract base. Concrete clients own their HTTP, auth, and parsing."""
 
-    name: str  # e.g. "farnell", "digikey", "mouser"
+    # Per-subclass identifier — one of CANONICAL_DISTRIBUTORS.
+    name: ClassVar[str]
 
     @abstractmethod
     def query(self, mpn: str, *, low_stock_threshold: int = 5) -> DistributorResult:
@@ -92,6 +108,8 @@ class DistributorClient(ABC):
 
 # Re-export Decimal so client modules don't have to import it separately.
 __all__ = [
+    "CANONICAL_DISTRIBUTORS",
+    "ERROR_FIELD_MAX_LEN",
     "DistributorClient",
     "Decimal",
     "derive_status",

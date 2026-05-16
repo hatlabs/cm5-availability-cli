@@ -19,12 +19,13 @@ import logging
 import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from dataclasses import asdict
+from dataclasses import replace as dataclass_replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Iterable
 
 from cm5_availability_cli.core.distributors.base import (
+    CANONICAL_DISTRIBUTORS,
     DistributorClient,
     make_error_result,
 )
@@ -100,7 +101,7 @@ def run_aggregator(
     # Apply FX to every successful row.
     for key, res in list(results_by_pair.items()):
         if res.price_native is not None and res.currency:
-            results_by_pair[key] = _replace(
+            results_by_pair[key] = dataclass_replace(
                 res, price_eur=fx.to_eur(res.price_native, res.currency)
             )
 
@@ -168,13 +169,19 @@ def _derive_summary(
             summary[client.name] = "partial"
 
     # Always emit the canonical distributor keys, even if a client wasn't passed in.
-    for name in ("farnell", "digikey", "mouser"):
+    for name in CANONICAL_DISTRIBUTORS:
         if name not in summary:
             summary[name] = "skipped"
 
     # FX status reflects whether the converter actually fetched (or failed to).
+    # 'unused' means no non-EUR conversion was attempted — treat as ok.
     fx_status = fx.fetch_status()
-    summary["fx"] = "ok" if fx_status in ("ok", "unused") else "error"  # type: ignore[assignment]
+    fx_summary: SummaryState = "ok" if fx_status in ("ok", "unused") else "error"
+    summary["fx"] = fx_summary
+    # If we reach this point, ERPNext source succeeded (fatal failures abort
+    # earlier with exit code 3). Always emit erpnext: ok in v1; Phase 2 may
+    # introduce a --no-erpnext mode that downgrades this to 'skipped'.
+    summary["erpnext"] = "ok"
     return summary
 
 
@@ -230,8 +237,3 @@ def _utc_iso(dt: datetime) -> str:
     return dt.astimezone(UTC).isoformat()
 
 
-def _replace(result: DistributorResult, **changes) -> DistributorResult:
-    """dataclasses.replace shim that works with frozen DistributorResult."""
-    data = asdict(result)
-    data.update(changes)
-    return DistributorResult(**data)
